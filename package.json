@@ -1,6 +1,6 @@
 {
   "name": "@angular/ssr",
-  "version": "22.4.0-next.0+sha-2dc9f5d",
+  "version": "22.4.0-next.0+sha-96cba05",
   "description": "Angular server side rendering utilities",
   "type": "module",
   "keywords": [
@@ -22,7 +22,7 @@
     "save": "dependencies"
   },
   "dependencies": {
-    "beasties": "0.5.5",
+    "beasties": "0.5.7",
     "tslib": "^2.3.0"
   },
   "peerDependencies": {

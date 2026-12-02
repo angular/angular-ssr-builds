@@ -338,6 +338,7 @@ async function renderAngular(html, bootstrap, url, platformProviders, serverCont
     return destroyPromise;
   };
   const abortHandler = () => void destroy();
+  const isDestroyedOrAborted = applicationRef => !!(destroyPromise || platformRef.destroyed || applicationRef?.destroyed || applicationRef?.injector.destroyed || signal?.aborted);
   try {
     signal?.addEventListener('abort', abortHandler, {
       once: true
@@ -345,7 +346,7 @@ async function renderAngular(html, bootstrap, url, platformProviders, serverCont
     let applicationRef;
     if (isNgModule(bootstrap)) {
       const moduleRef = await platformRef.bootstrapModule(bootstrap);
-      if (platformRef.destroyed || moduleRef.injector.destroyed || signal?.aborted) {
+      if (isDestroyedOrAborted(undefined) || moduleRef.injector.destroyed) {
         return {
           hasNavigationError: true
         };
@@ -355,14 +356,14 @@ async function renderAngular(html, bootstrap, url, platformProviders, serverCont
       applicationRef = await bootstrap({
         platformRef
       });
-      if (platformRef.destroyed || applicationRef.destroyed || signal?.aborted) {
+      if (isDestroyedOrAborted(applicationRef)) {
         return {
           hasNavigationError: true
         };
       }
     }
     await applicationRef.whenStable();
-    if (platformRef.destroyed || applicationRef.destroyed || signal?.aborted) {
+    if (isDestroyedOrAborted(applicationRef)) {
       return {
         hasNavigationError: true
       };
@@ -400,14 +401,14 @@ async function renderAngular(html, bootstrap, url, platformProviders, serverCont
       hasNavigationError,
       redirectTo,
       content: () => {
-        if (destroyPromise || platformRef.destroyed || applicationRef.destroyed || signal?.aborted) {
+        if (isDestroyedOrAborted(applicationRef)) {
           void destroy();
           return Promise.reject(createAbortError());
         }
         return contentPromise ??= new Promise((resolve, reject) => {
           rejectContent = reject;
           renderTimeoutId = setTimeout(() => {
-            if (destroyPromise || platformRef.destroyed || applicationRef.destroyed || signal?.aborted) {
+            if (isDestroyedOrAborted(applicationRef)) {
               rejectContent = undefined;
               void destroy();
               reject(createAbortError());
@@ -1147,7 +1148,13 @@ async function getRoutesFromAngularRouterConfig(bootstrap, document, url, invoke
       appShellRoute: serverRoutesConfig?.appShellRoute
     };
   } finally {
-    platformRef.destroy();
+    try {
+      if (!platformRef.destroyed) {
+        platformRef.destroy();
+      }
+    } catch (error) {
+      console.error('An error occurred while destroying the platform.', error);
+    }
   }
 }
 function extractRoutesAndCreateRouteTree(options) {

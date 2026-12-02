@@ -342,6 +342,11 @@ function isResponseDestroyedOrClosed(destination) {
 }
 async function writeResponseToNodeResponse(source, destination) {
   if (isResponseDestroyedOrClosed(destination)) {
+    if (source.body && !source.body.locked) {
+      await source.body.cancel().catch(err => {
+        console.error(`An error occurred while cancelling the response body for: ${destination.req?.url ?? 'unknown'}.`, err);
+      });
+    }
     return;
   }
   const {
@@ -384,7 +389,7 @@ async function writeResponseToNodeResponse(source, destination) {
     destination.off('close', cancelReader);
     destination.off('error', cancelReader);
     reader.cancel(error).catch(err => {
-      console.error(`An error occurred while writing the response body for: ${destination.req.url}.`, err);
+      console.error(`An error occurred while writing the response body for: ${destination.req?.url ?? 'unknown'}.`, err);
     });
   };
   destination.once('close', cancelReader);

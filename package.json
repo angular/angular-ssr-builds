@@ -1,6 +1,6 @@
 {
   "name": "@angular/ssr",
-  "version": "22.4.0-next.0+sha-96cba05",
+  "version": "22.4.0-next.0+sha-b142c4c",
   "description": "Angular server side rendering utilities",
   "type": "module",
   "keywords": [

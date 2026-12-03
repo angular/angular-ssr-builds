@@ -1,4 +1,4 @@
-import { getFirstHeaderValue, normalizeTrustProxyHeaders, sanitizeRequestHeaders, validateRequest } from './_validation-chunk.mjs';
+import { getFirstHeaderValue, ensureError, normalizeTrustProxyHeaders, sanitizeRequestHeaders, validateRequest } from './_validation-chunk.mjs';
 import { DefaultUrlSerializer, ActivatedRoute, Router, ROUTES, ɵloadChildren as _loadChildren } from '@angular/router';
 import { APP_BASE_HREF, PlatformLocation } from '@angular/common';
 import { ɵConsole as _Console, ApplicationRef, REQUEST, makeEnvironmentProviders, provideEnvironmentInitializer, inject, InjectionToken, ɵENABLE_ROOT_COMPONENT_BOOTSTRAP as _ENABLE_ROOT_COMPONENT_BOOTSTRAP, Compiler, createEnvironmentInjector, EnvironmentInjector, runInInjectionContext, ɵresetCompiledComponents as _resetCompiledComponents, REQUEST_CONTEXT, RESPONSE_INIT, LOCALE_ID } from '@angular/core';
@@ -1461,7 +1461,7 @@ class AngularServerApp {
           controller.close();
         } catch (error) {
           await result.destroy();
-          controller.error(error);
+          controller.error(ensureError(error));
         }
       },
       cancel: () => result.destroy()
@@ -1646,9 +1646,13 @@ class AngularAppEngine {
     } catch (error) {
       return this.handleValidationError(securedRequest.url, error);
     }
-    const serverApp = await this.getAngularServerAppForRequest(securedRequest);
-    if (serverApp) {
-      return serverApp.handle(securedRequest, requestContext);
+    try {
+      const serverApp = await this.getAngularServerAppForRequest(securedRequest);
+      if (serverApp) {
+        return await serverApp.handle(securedRequest, requestContext);
+      }
+    } catch (error) {
+      throw ensureError(error);
     }
     if (this.supportedLocales.length > 1) {
       return this.redirectBasedOnAcceptLanguage(securedRequest);

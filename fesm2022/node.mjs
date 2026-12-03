@@ -1,5 +1,5 @@
 import { AngularAppEngine } from '@angular/ssr';
-import { validateUrl, normalizeTrustProxyHeaders, parseForwardedHeader, isProxyHeaderAllowed, getFirstHeaderValue } from './_validation-chunk.mjs';
+import { validateUrl, ensureError, normalizeTrustProxyHeaders, parseForwardedHeader, isProxyHeaderAllowed, getFirstHeaderValue } from './_validation-chunk.mjs';
 import { renderApplication, ɵSERVER_CONTEXT as _SERVER_CONTEXT, renderModule } from '@angular/platform-server';
 import * as fs from 'node:fs';
 import { dirname, join, relative, isAbsolute, resolve } from 'node:path';
@@ -215,13 +215,17 @@ class CommonEngine {
       document,
       allowedHosts: ['*']
     };
-    return isBootstrapFn(moduleOrFactory) ? renderApplication(moduleOrFactory, {
-      platformProviders: extraProviders,
-      ...commonRenderingOptions
-    }) : renderModule(moduleOrFactory, {
-      extraProviders,
-      ...commonRenderingOptions
-    });
+    try {
+      return await (isBootstrapFn(moduleOrFactory) ? renderApplication(moduleOrFactory, {
+        platformProviders: extraProviders,
+        ...commonRenderingOptions
+      }) : renderModule(moduleOrFactory, {
+        extraProviders,
+        ...commonRenderingOptions
+      }));
+    } catch (error) {
+      throw ensureError(error);
+    }
   }
   async getDocument(filePath) {
     let doc = this.templateCache.get(filePath);

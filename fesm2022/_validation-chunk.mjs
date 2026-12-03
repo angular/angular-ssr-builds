@@ -129,6 +129,12 @@ function addParam(key, value, hasValue, params) {
   }
 }
 
+function ensureError(error) {
+  return error instanceof Error ? error : new Error('The application failed to render with a value that is not an Error instance. See its cause for the original value.', {
+    cause: error
+  });
+}
+
 const HOST_HEADERS_TO_VALIDATE = ['host', 'x-forwarded-host'];
 const VALID_PORT_REGEX = /^\d+$/;
 const VALID_PROTO_REGEX = /^https?$/i;
@@ -216,5 +222,5 @@ function validateHeaders(request, allowedHosts, disableHostCheck) {
   }
 }
 
-export { getFirstHeaderValue, isProxyHeaderAllowed, normalizeTrustProxyHeaders, parseForwardedHeader, sanitizeRequestHeaders, validateRequest, validateUrl };
+export { ensureError, getFirstHeaderValue, isProxyHeaderAllowed, normalizeTrustProxyHeaders, parseForwardedHeader, sanitizeRequestHeaders, validateRequest, validateUrl };
 //# sourceMappingURL=_validation-chunk.mjs.map

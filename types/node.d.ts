@@ -101,6 +101,9 @@ declare class AngularNodeAppEngine {
      * @throws {DOMException} With name `'AbortError'` if the request is aborted before rendering completes.
      * When aborted, the underlying Angular platform is also destroyed to stop any in-progress rendering.
      *
+     * @throws {Error} If the application throws or rejects with a value that is not an `Error`, such as
+     * an `HttpErrorResponse`, it is wrapped in an `Error` with the original value as its `cause`.
+     *
      * @remarks A request to `https://www.example.com/page/index.html` will serve or render the Angular route
      * corresponding to `https://www.example.com/page`.
      *

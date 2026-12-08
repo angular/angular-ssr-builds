@@ -1,4 +1,4 @@
-import { getFirstHeaderValue, ensureError, normalizeTrustProxyHeaders, sanitizeRequestHeaders, validateRequest } from './_validation-chunk.mjs';
+import { getFirstHeaderValue, ensureError, normalizeTrustProxyHeaders, sanitizeRequestHeaders, validateRequest, createBadRequestResponse } from './_validation-chunk.mjs';
 import { DefaultUrlSerializer, ActivatedRoute, Router, ROUTES, ɵloadChildren as _loadChildren } from '@angular/router';
 import { APP_BASE_HREF, PlatformLocation } from '@angular/common';
 import { ɵConsole as _Console, ApplicationRef, REQUEST, makeEnvironmentProviders, provideEnvironmentInitializer, inject, InjectionToken, ɵENABLE_ROOT_COMPONENT_BOOTSTRAP as _ENABLE_ROOT_COMPONENT_BOOTSTRAP, Compiler, createEnvironmentInjector, EnvironmentInjector, runInInjectionContext, ɵresetCompiledComponents as _resetCompiledComponents, REQUEST_CONTEXT, RESPONSE_INIT, LOCALE_ID } from '@angular/core';
@@ -1644,7 +1644,7 @@ class AngularAppEngine {
     try {
       validateRequest(securedRequest, allowedHost, AngularAppEngine.ɵdisableAllowedHostsCheck);
     } catch (error) {
-      return this.handleValidationError(securedRequest.url, error);
+      return createBadRequestResponse(securedRequest.url, error);
     }
     try {
       const serverApp = await this.getAngularServerAppForRequest(securedRequest);
@@ -1721,17 +1721,6 @@ class AngularAppEngine {
     }
     const potentialLocale = getPotentialLocaleIdFromUrl(url, basePath);
     return this.getEntryPointExports(potentialLocale) ?? this.getEntryPointExports('');
-  }
-  handleValidationError(url, error) {
-    const errorMessage = error.message;
-    console.error(`ERROR: Bad Request ("${url}").\n` + errorMessage + '\n\nFor more information, see https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf');
-    return new Response(errorMessage, {
-      status: 400,
-      statusText: 'Bad Request',
-      headers: {
-        'Content-Type': 'text/plain'
-      }
-    });
   }
 }
 

@@ -1,6 +1,12 @@
 import { ɵisHostAllowed as _isHostAllowed } from '@angular/platform-server';
 
 const TRUST_ALL_PROXY_HEADERS = '*';
+const VALID_HOST_REGEX = /^(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:.]+\])(?::\d+)?$/;
+const VALID_PORT_REGEX = /^\d+$/;
+const VALID_PROTO_REGEX = /^https?$/i;
+const TOKEN_REGEX = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const INVALID_UNQUOTED_VALUE_REGEX = /["\\\s]/;
+const CONTROL_CHAR_REGEX = /[\x00-\x08\x0a-\x1f\x7f]/;
 function getFirstHeaderValue(value) {
   return value?.toString().split(',', 1)[0]?.trim();
 }
@@ -29,104 +35,108 @@ function normalizeTrustProxyHeaders(trustProxyHeaders) {
   return normalizedTrustedProxyHeaders;
 }
 function parseForwardedHeader(headerValue) {
-  if (!headerValue) {
-    return {};
+  const params = Object.create(null);
+  const raw = Array.isArray(headerValue) ? headerValue.join(', ') : headerValue;
+  if (!raw) {
+    return params;
   }
-  const params = {};
-  let inQuotes = false;
-  let escaped = false;
-  let currentKey = '';
-  let currentValue = '';
-  let isParsingValue = false;
-  let isKeyEnded = false;
-  let isParsingValueEnded = false;
-  for (const char of headerValue) {
-    if (escaped) {
-      escaped = false;
-      if (isParsingValue) {
-        currentValue += char;
-      } else {
-        currentKey += char;
-      }
-      continue;
+  const len = raw.length;
+  let i = 0;
+  while (i < len) {
+    while (i < len && (raw[i] === ' ' || raw[i] === '\t' || raw[i] === ';')) {
+      i++;
     }
-    if (char === '\\') {
-      if (inQuotes) {
-        escaped = true;
-      } else if (isParsingValue) {
-        currentValue += char;
-      } else {
-        currentKey += char;
-      }
-      continue;
-    }
-    if (char === '"') {
-      inQuotes = !inQuotes;
-      continue;
-    }
-    if (inQuotes) {
-      if (isParsingValue) {
-        currentValue += char;
-      } else {
-        currentKey += char;
-      }
-      continue;
-    }
-    if (char === ',') {
-      addParam(currentKey, currentValue, isParsingValue, params);
+    if (i >= len || raw[i] === ',') {
       break;
     }
-    if (char === ';') {
-      addParam(currentKey, currentValue, isParsingValue, params);
-      currentKey = '';
-      currentValue = '';
-      isParsingValue = false;
-      isKeyEnded = false;
-      isParsingValueEnded = false;
-      continue;
+    const keyStart = i;
+    while (i < len && raw[i] !== '=' && raw[i] !== ';' && raw[i] !== ',') {
+      i++;
     }
-    if (char === '=') {
-      if (!isParsingValue) {
-        isParsingValue = true;
-      } else {
-        currentValue += char;
+    const key = sliceTrimmedOws(raw, keyStart, i).toLowerCase();
+    if (!TOKEN_REGEX.test(key)) {
+      throw new Error(`Malformed "Forwarded" header: invalid parameter name "${key}".`);
+    }
+    if (raw[i] !== '=') {
+      if (raw[i] === ',') {
+        break;
       }
+      i++;
       continue;
     }
-    if (char === ' ' || char === '\t') {
-      if (isParsingValue) {
-        if (currentValue.length > 0) {
-          isParsingValueEnded = true;
+    i++;
+    while (i < len && (raw[i] === ' ' || raw[i] === '\t')) {
+      i++;
+    }
+    let value;
+    if (raw[i] === '"') {
+      i++;
+      let segmentStart = i;
+      let closed = false;
+      value = '';
+      while (i < len) {
+        const ch = raw[i];
+        if (ch === '"') {
+          value = segmentStart === i && value === '' ? '' : value + raw.slice(segmentStart, i);
+          i++;
+          closed = true;
+          break;
         }
-      } else if (currentKey.length > 0) {
-        isKeyEnded = true;
+        if (ch === '\\') {
+          if (i + 1 >= len) {
+            throw new Error(`Malformed "Forwarded" header: unterminated escape sequence in parameter "${key}" value.`);
+          }
+          value += raw.slice(segmentStart, i) + raw[i + 1];
+          i += 2;
+          segmentStart = i;
+        } else {
+          i++;
+        }
       }
-      continue;
-    }
-    if (isParsingValue) {
-      if (!isParsingValueEnded) {
-        currentValue += char;
+      if (!closed) {
+        throw new Error(`Malformed "Forwarded" header: unclosed quoted string in parameter "${key}" value.`);
       }
-    } else if (isKeyEnded) {
-      currentKey = char;
-      isKeyEnded = false;
+      while (i < len && (raw[i] === ' ' || raw[i] === '\t')) {
+        i++;
+      }
+      if (i < len && raw[i] !== ';' && raw[i] !== ',') {
+        throw new Error(`Malformed "Forwarded" header: unexpected character "${raw[i]}" after parameter "${key}" value.`);
+      }
     } else {
-      currentKey += char;
+      const valueStart = i;
+      while (i < len && raw[i] !== ';' && raw[i] !== ',') {
+        i++;
+      }
+      value = sliceTrimmedOws(raw, valueStart, i);
+      if (INVALID_UNQUOTED_VALUE_REGEX.test(value)) {
+        throw new Error(`Malformed "Forwarded" header: invalid value for parameter "${key}".`);
+      }
     }
-  }
-  if (currentKey || currentValue || isParsingValue) {
-    addParam(currentKey, currentValue, isParsingValue, params);
+    if (CONTROL_CHAR_REGEX.test(value)) {
+      throw new Error(`Malformed "Forwarded" header: invalid control character in parameter "${key}" value.`);
+    }
+    if (key in params) {
+      if (key === 'host' || key === 'proto') {
+        throw new Error(`Malformed "Forwarded" header: duplicate parameter "${key}".`);
+      }
+    } else {
+      params[key] = value;
+    }
+    if (raw[i] === ',') {
+      break;
+    }
+    i++;
   }
   return params;
 }
-function addParam(key, value, hasValue, params) {
-  if (!hasValue) {
-    return;
+function sliceTrimmedOws(input, start, end) {
+  while (start < end && (input[start] === ' ' || input[start] === '\t')) {
+    start++;
   }
-  const trimmedKey = key.trim().toLowerCase();
-  if (trimmedKey) {
-    params[trimmedKey] = value;
+  while (end > start && (input[end - 1] === ' ' || input[end - 1] === '\t')) {
+    end--;
   }
+  return input.slice(start, end);
 }
 
 function ensureError(error) {
@@ -135,23 +145,30 @@ function ensureError(error) {
   });
 }
 
-const HOST_HEADERS_TO_VALIDATE = ['host', 'x-forwarded-host'];
-const VALID_PORT_REGEX = /^\d+$/;
-const VALID_PROTO_REGEX = /^https?$/i;
 const VALID_PREFIX_REGEX = /^\/([a-z0-9_-]+\/)*[a-z0-9_-]*$/i;
+function createBadRequestResponse(url, error, responseBody) {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  console.error(`ERROR: Bad Request ("${url}").\n` + errorMessage + '\n\nFor more information, see https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf');
+  return new Response(responseBody ?? errorMessage, {
+    status: 400,
+    statusText: 'Bad Request',
+    headers: {
+      'Content-Type': 'text/plain'
+    }
+  });
+}
 function validateRequest(request, allowedHosts, disableHostCheck) {
   validateHeaders(request, allowedHosts, disableHostCheck);
-  if (!disableHostCheck) {
-    validateUrl(new URL(request.url), allowedHosts);
-  }
+  validateUrl(new URL(request.url), allowedHosts, disableHostCheck);
 }
-function validateUrl(url, allowedHosts) {
-  const {
-    hostname
-  } = url;
-  if (!_isHostAllowed(hostname, allowedHosts)) {
-    throw new Error(`URL with hostname "${hostname}" is not allowed.`);
+function validateUrl(url, allowedHosts, disableHostCheck = false) {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
   }
+  if (url.username || url.password) {
+    throw new Error('URL must not contain credentials.');
+  }
+  validateHost(url.hostname, url.hostname, allowedHosts, disableHostCheck, `URL with hostname "${url.hostname}"`);
 }
 function sanitizeRequestHeaders(request, trustProxyHeaders) {
   let headersDeleted = false;
@@ -170,41 +187,38 @@ function sanitizeRequestHeaders(request, trustProxyHeaders) {
     headers
   }) : request;
 }
-function verifyHostAllowed(headerName, headerValue, allowedHosts) {
+function validateHost(rawHost, parsedHostname, allowedHosts, disableHostCheck, errorPrefix) {
+  if (!VALID_HOST_REGEX.test(rawHost)) {
+    throw new Error(`${errorPrefix} contains characters that are not allowed.`);
+  }
+  if (!disableHostCheck && !_isHostAllowed(parsedHostname, allowedHosts)) {
+    throw new Error(`${errorPrefix} is not allowed.`);
+  }
+}
+function verifyHostAllowed(headerName, headerValue, allowedHosts, disableHostCheck) {
   const url = `http://${headerValue}`;
   if (!URL.canParse(url)) {
     throw new Error(`Header "${headerName}" contains an invalid value and cannot be parsed.`);
   }
-  const {
-    hostname,
-    pathname,
-    search,
-    hash,
-    username,
-    password
-  } = new URL(url);
-  if (pathname !== '/' || search || hash || username || password) {
-    throw new Error(`Header "${headerName}" with value "${headerValue}" contains characters that are not allowed.`);
-  }
-  if (!_isHostAllowed(hostname, allowedHosts)) {
-    throw new Error(`Header "${headerName}" with value "${headerValue}" is not allowed.`);
-  }
+  validateHost(headerValue, new URL(url).hostname, allowedHosts, disableHostCheck, `Header "${headerName}" with value "${headerValue}"`);
 }
 function validateHeaders(request, allowedHosts, disableHostCheck) {
   const headers = request.headers;
-  for (const headerName of HOST_HEADERS_TO_VALIDATE) {
-    const headerValue = getFirstHeaderValue(headers.get(headerName));
-    if (headerValue && !disableHostCheck) {
-      verifyHostAllowed(headerName, headerValue, allowedHosts);
-    }
+  const hostHeader = headers.get('host')?.trim();
+  if (hostHeader !== undefined) {
+    verifyHostAllowed('host', hostHeader, allowedHosts, disableHostCheck);
+  }
+  const xForwardedHost = getFirstHeaderValue(headers.get('x-forwarded-host'));
+  if (xForwardedHost !== undefined) {
+    verifyHostAllowed('x-forwarded-host', xForwardedHost, allowedHosts, disableHostCheck);
   }
   const forwarded = headers.get('forwarded');
   if (forwarded) {
     const forwardedParams = parseForwardedHeader(forwarded);
-    if (forwardedParams.host && !disableHostCheck) {
-      verifyHostAllowed('Forwarded "host"', forwardedParams.host, allowedHosts);
+    if (forwardedParams.host !== undefined) {
+      verifyHostAllowed('Forwarded "host"', forwardedParams.host, allowedHosts, disableHostCheck);
     }
-    if (forwardedParams.proto && !VALID_PROTO_REGEX.test(forwardedParams.proto)) {
+    if (forwardedParams.proto !== undefined && !VALID_PROTO_REGEX.test(forwardedParams.proto)) {
       throw new Error('Header "forwarded" proto parameter must be either "http" or "https".');
     }
   }
@@ -213,7 +227,7 @@ function validateHeaders(request, allowedHosts, disableHostCheck) {
     throw new Error('Header "x-forwarded-port" must be a numeric value.');
   }
   const xForwardedProto = getFirstHeaderValue(headers.get('x-forwarded-proto'));
-  if (xForwardedProto && !VALID_PROTO_REGEX.test(xForwardedProto)) {
+  if (xForwardedProto !== undefined && !VALID_PROTO_REGEX.test(xForwardedProto)) {
     throw new Error('Header "x-forwarded-proto" must be either "http" or "https".');
   }
   const xForwardedPrefix = getFirstHeaderValue(headers.get('x-forwarded-prefix'));
@@ -222,5 +236,5 @@ function validateHeaders(request, allowedHosts, disableHostCheck) {
   }
 }
 
-export { ensureError, getFirstHeaderValue, isProxyHeaderAllowed, normalizeTrustProxyHeaders, parseForwardedHeader, sanitizeRequestHeaders, validateRequest, validateUrl };
+export { VALID_HOST_REGEX, VALID_PORT_REGEX, VALID_PROTO_REGEX, createBadRequestResponse, ensureError, getFirstHeaderValue, isProxyHeaderAllowed, normalizeTrustProxyHeaders, parseForwardedHeader, sanitizeRequestHeaders, validateRequest, validateUrl };
 //# sourceMappingURL=_validation-chunk.mjs.map

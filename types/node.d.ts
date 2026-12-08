@@ -201,9 +201,11 @@ declare function writeResponseToNodeResponse(source: Response, destination: Serv
  * @param trustProxyHeaders - A boolean or an array of proxy headers to trust when constructing the request URL.
  *
  * @remarks
- * When `trustProxyHeaders` is enabled, headers such as `Forwarded`, `X-Forwarded-Host`, and
- * `X-Forwarded-Prefix` should ideally be strictly validated at a higher infrastructure
- * level (e.g., at the reverse proxy or API gateway) before reaching the application.
+ * When `trustProxyHeaders` is enabled, headers such as `Forwarded`, `X-Forwarded-Host`,
+ * `X-Forwarded-Proto`, and `X-Forwarded-Port` must be strictly validated and stripped or overwritten
+ * at a higher infrastructure level (e.g., at the reverse proxy or API gateway) before reaching the
+ * application. Note that `Forwarded` takes precedence over `X-Forwarded-*` headers when both are
+ * allowed.
  *
  * @returns A Web Standard `Request` object.
  */

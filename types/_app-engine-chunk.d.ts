@@ -79,7 +79,9 @@ interface AngularAppEngineOptions {
      * balancer, or API gateway) and must *not* be provided by untrusted end users.
      *
      * If a `string[]` is provided, only those proxy headers are allowed.
-     * If `true`, all proxy headers are allowed.
+     * If `true`, all proxy headers are allowed. Note that `Forwarded` takes precedence over
+     * `X-Forwarded-*` headers, so prefer an explicit allowlist containing only the headers
+     * overwritten or stripped by your reverse proxy rather than `true`.
      * If `false` or not provided, proxy headers are ignored.
      *
      * @default false
@@ -216,14 +218,6 @@ declare class AngularAppEngine {
      * @returns A promise that resolves to the entry point exports or `undefined` if not found.
      */
     private getEntryPointExportsForUrl;
-    /**
-     * Handles validation errors by logging the error and returning an appropriate response.
-     *
-     * @param url - The URL of the request.
-     * @param error - The validation error to handle.
-     * @returns A `Response` object with a 400 status code.
-     */
-    private handleValidationError;
 }
 
 export { AngularAppEngine, Hooks };

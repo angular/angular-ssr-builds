@@ -1,5 +1,5 @@
 import { AngularAppEngine } from '@angular/ssr';
-import { validateUrl, ensureError, normalizeTrustProxyHeaders, parseForwardedHeader, isProxyHeaderAllowed, getFirstHeaderValue } from './_validation-chunk.mjs';
+import { validateUrl, ensureError, normalizeTrustProxyHeaders, parseForwardedHeader, isProxyHeaderAllowed, VALID_PROTO_REGEX, VALID_PORT_REGEX, VALID_HOST_REGEX, getFirstHeaderValue, createBadRequestResponse } from './_validation-chunk.mjs';
 import { renderApplication, ɵSERVER_CONTEXT as _SERVER_CONTEXT, renderModule } from '@angular/platform-server';
 import * as fs from 'node:fs';
 import { dirname, join, relative, isAbsolute, resolve } from 'node:path';
@@ -251,6 +251,7 @@ function isBootstrapFn(value) {
 const HTTP2_PSEUDO_HEADERS = new Set([':method', ':scheme', ':authority', ':path', ':status']);
 function createWebRequestFromNodeRequest(nodeRequest, trustProxyHeaders) {
   const trustProxyHeadersNormalized = normalizeTrustProxyHeaders(trustProxyHeaders);
+  const requestUrl = createRequestUrl(nodeRequest, trustProxyHeadersNormalized);
   const {
     headers,
     method = 'GET'
@@ -265,7 +266,7 @@ function createWebRequestFromNodeRequest(nodeRequest, trustProxyHeaders) {
     nodeRequest.once('aborted', onAbort);
     nodeRequest.once('close', () => nodeRequest.off('aborted', onAbort));
   }
-  return new Request(createRequestUrl(nodeRequest, trustProxyHeadersNormalized), {
+  return new Request(requestUrl, {
     method,
     signal: controller.signal,
     headers: createRequestHeaders(headers),
@@ -297,21 +298,41 @@ function createRequestUrl(nodeRequest, trustProxyHeaders) {
     url = '',
     originalUrl
   } = nodeRequest;
-  const forwardedHeaderValue = getAllowedProxyHeaderValue(headers, 'forwarded', trustProxyHeaders);
-  const forwardedParams = parseForwardedHeader(forwardedHeaderValue);
+  const forwardedParams = parseForwardedHeader(isProxyHeaderAllowed('forwarded', trustProxyHeaders) ? headers['forwarded'] : undefined);
   const protocol = forwardedParams.proto ?? getAllowedProxyHeaderValue(headers, 'x-forwarded-proto', trustProxyHeaders) ?? ('encrypted' in socket && socket.encrypted ? 'https' : 'http');
+  if (!VALID_PROTO_REGEX.test(protocol)) {
+    throw new Error('Invalid request protocol.');
+  }
   const hostname = forwardedParams.host ?? getAllowedProxyHeaderValue(headers, 'x-forwarded-host', trustProxyHeaders) ?? headers.host ?? headers[':authority'];
   if (Array.isArray(hostname)) {
     throw new Error('host value cannot be an array.');
   }
+  if (!hostname) {
+    throw new Error('Invalid request origin.');
+  }
   let hostnameWithPort = hostname;
-  if (!hostname?.includes(':')) {
+  const hasPort = hostname.startsWith('[') ? hostname.includes(']:') : hostname.includes(':');
+  if (!hasPort) {
     const port = getAllowedProxyHeaderValue(headers, 'x-forwarded-port', trustProxyHeaders);
     if (port) {
+      if (!VALID_PORT_REGEX.test(port)) {
+        throw new Error('Header "x-forwarded-port" must be a numeric value.');
+      }
       hostnameWithPort += `:${port}`;
     }
   }
-  return new URL(`${protocol}://${hostnameWithPort}${originalUrl ?? url}`);
+  if (!VALID_HOST_REGEX.test(hostnameWithPort)) {
+    throw new Error('Invalid request origin.');
+  }
+  const requestPath = originalUrl ?? url;
+  if (requestPath && !requestPath.startsWith('/')) {
+    throw new Error('Invalid request URL path.');
+  }
+  try {
+    return new URL(`${protocol}://${hostnameWithPort}${requestPath || '/'}`);
+  } catch {
+    throw new Error('Invalid request origin.');
+  }
 }
 function getAllowedProxyHeaderValue(headers, headerName, trustProxyHeaders) {
   return isProxyHeaderAllowed(headerName, trustProxyHeaders) ? getFirstHeaderValue(headers[headerName]) : undefined;
@@ -331,7 +352,16 @@ class AngularNodeAppEngine {
     attachNodeGlobalErrorHandlers();
   }
   async handle(request, requestContext) {
-    const webRequest = request instanceof Request ? request : createWebRequestFromNodeRequest(request, this.trustProxyHeaders);
+    let webRequest;
+    if (request instanceof Request) {
+      webRequest = request;
+    } else {
+      try {
+        webRequest = createWebRequestFromNodeRequest(request, this.trustProxyHeaders);
+      } catch (error) {
+        return createBadRequestResponse(request.url ?? '', error, 'Invalid request.');
+      }
+    }
     return this.angularAppEngine.handle(webRequest, requestContext);
   }
 }

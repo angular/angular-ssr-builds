@@ -1627,6 +1627,7 @@ class AngularAppEngine {
   supportedLocales = Object.keys(this.manifest.supportedLocales);
   trustProxyHeaders;
   entryPointsCache = new Map();
+  #untrustedProxyHeadersWarned = false;
   constructor(options) {
     this.allowedHosts = this.getAllowedHosts(options);
     this.trustProxyHeaders = normalizeTrustProxyHeaders(options?.trustProxyHeaders);
@@ -1640,7 +1641,10 @@ class AngularAppEngine {
   }
   async handle(request, requestContext) {
     const allowedHost = this.allowedHosts;
-    const securedRequest = sanitizeRequestHeaders(request, this.trustProxyHeaders);
+    const securedRequest = sanitizeRequestHeaders(request, this.trustProxyHeaders, !this.#untrustedProxyHeadersWarned);
+    if (securedRequest !== request) {
+      this.#untrustedProxyHeadersWarned = true;
+    }
     try {
       validateRequest(securedRequest, allowedHost, AngularAppEngine.ɵdisableAllowedHostsCheck);
     } catch (error) {

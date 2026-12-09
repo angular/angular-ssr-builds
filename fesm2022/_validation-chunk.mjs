@@ -146,6 +146,7 @@ function ensureError(error) {
 }
 
 const VALID_PREFIX_REGEX = /^\/([a-z0-9_-]+\/)*[a-z0-9_-]*$/i;
+const MAX_UNTRUSTED_PROXY_HEADERS_IN_WARNING = 10;
 function createBadRequestResponse(url, error, responseBody) {
   const errorMessage = error instanceof Error ? error.message : String(error);
   console.error(`ERROR: Bad Request ("${url}").\n` + errorMessage + '\n\nFor more information, see https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf');
@@ -170,18 +171,24 @@ function validateUrl(url, allowedHosts, disableHostCheck = false) {
   }
   validateHost(url.hostname, url.hostname, allowedHosts, disableHostCheck, `URL with hostname "${url.hostname}"`);
 }
-function sanitizeRequestHeaders(request, trustProxyHeaders) {
+function sanitizeRequestHeaders(request, trustProxyHeaders, warn = true) {
   let headersDeleted = false;
+  const untrustedHeaders = warn ? [] : undefined;
   const headers = new Headers();
   for (const [key, value] of request.headers) {
     const lowerKey = key.toLowerCase();
     const isProxyHeader = lowerKey === 'forwarded' || lowerKey.startsWith('x-forwarded-');
     if (isProxyHeader && !isProxyHeaderAllowed(lowerKey, trustProxyHeaders)) {
-      console.warn(`Received "${key}" header but "trustProxyHeaders" was not set up to allow it.\n` + `For more information, see https://angular.dev/best-practices/security#configuring-trusted-proxy-headers`);
       headersDeleted = true;
+      untrustedHeaders?.push(key);
     } else {
       headers.set(key, value);
     }
+  }
+  if (headersDeleted && untrustedHeaders) {
+    const listedHeaders = untrustedHeaders.slice(0, MAX_UNTRUSTED_PROXY_HEADERS_IN_WARNING);
+    const remainingCount = untrustedHeaders.length - listedHeaders.length;
+    console.warn(`Received proxy headers that "trustProxyHeaders" was not set up to allow: "${listedHeaders.join('", "')}"` + (remainingCount > 0 ? ` and ${remainingCount} more` : '') + '.\nUntrusted proxy headers are removed from every request, and this warning is not shown again.\n' + `For more information, see https://angular.dev/best-practices/security#configuring-trusted-proxy-headers`);
   }
   return headersDeleted ? new Request(request, {
     headers

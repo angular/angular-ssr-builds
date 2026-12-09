@@ -97,6 +97,7 @@ interface AngularAppEngineOptions {
  * application to ensure consistent handling of rendering requests and resource management.
  */
 declare class AngularAppEngine {
+    #private;
     /**
      * A flag to enable or disable the rendering of prerendered routes.
      *

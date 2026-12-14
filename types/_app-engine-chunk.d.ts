@@ -65,6 +65,10 @@ declare class Hooks {
 interface AngularAppEngineOptions {
     /**
      * A set of allowed hostnames for the server application.
+     *
+     * @remarks
+     * Entries may include an optional port (for example, `example.com:443`, `*.example.com:8443`,
+     * `[::1]:4200`, `localhost:*`, or `*:8443`). Omitting the port allows any port for that host.
      */
     allowedHosts?: readonly string[];
     /**

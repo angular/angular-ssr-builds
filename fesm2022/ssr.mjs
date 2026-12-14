@@ -1634,8 +1634,11 @@ class AngularAppEngine {
   }
   getAllowedHosts(options) {
     const allowedHosts = new Set([...(options?.allowedHosts ?? []), ...this.manifest.allowedHosts]);
-    if (allowedHosts.has('*')) {
-      console.warn('Allowing all hosts via "*" is a security risk. This configuration should only be used when ' + 'validation for "Host" and "X-Forwarded-Host" headers is performed in another layer, such as a load balancer or reverse proxy. ' + 'For more information see: https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf');
+    for (const host of allowedHosts) {
+      if (host === '*' || host.startsWith('*:')) {
+        console.warn('Allowing all hosts via "*" is a security risk. This configuration should only be used when ' + 'validation for "Host" and "X-Forwarded-Host" headers is performed in another layer, ' + 'such as a load balancer or reverse proxy. ' + 'For more information see: https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf');
+        break;
+      }
     }
     return allowedHosts;
   }

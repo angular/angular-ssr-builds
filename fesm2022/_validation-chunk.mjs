@@ -10,6 +10,9 @@ const CONTROL_CHAR_REGEX = /[\x00-\x08\x0a-\x1f\x7f]/;
 function getFirstHeaderValue(value) {
   return value?.toString().split(',', 1)[0]?.trim();
 }
+function hasExplicitPort(host) {
+  return host.startsWith('[') ? host.includes(']:') : host.includes(':');
+}
 function isProxyHeaderAllowed(headerName, trustProxyHeaders) {
   return trustProxyHeaders.has(TRUST_ALL_PROXY_HEADERS) || trustProxyHeaders.has(headerName.toLowerCase());
 }
@@ -159,17 +162,25 @@ function createBadRequestResponse(url, error, responseBody) {
   });
 }
 function validateRequest(request, allowedHosts, disableHostCheck) {
-  validateHeaders(request, allowedHosts, disableHostCheck);
-  validateUrl(new URL(request.url), allowedHosts, disableHostCheck);
+  const url = new URL(request.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
+  }
+  const schemeDefaultPort = url.protocol === 'https:' ? '443' : '80';
+  const requestPort = disableHostCheck ? undefined : url.port || schemeDefaultPort;
+  const requestHostValidated = validateHeaders(request, allowedHosts, disableHostCheck, url, requestPort, schemeDefaultPort);
+  validateUrl(url, allowedHosts, disableHostCheck, requestPort, requestHostValidated);
 }
-function validateUrl(url, allowedHosts, disableHostCheck = false) {
+function validateUrl(url, allowedHosts, disableHostCheck = false, port = url.port || (url.protocol === 'https:' ? '443' : '80'), hostValidated = false) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
   }
   if (url.username || url.password) {
     throw new Error('URL must not contain credentials.');
   }
-  validateHost(url.hostname, url.hostname, allowedHosts, disableHostCheck, `URL with hostname "${url.hostname}"`);
+  if (!hostValidated) {
+    validateHost(url.hostname, url.hostname, port, allowedHosts, disableHostCheck, `URL with hostname "${url.hostname}"`);
+  }
 }
 function sanitizeRequestHeaders(request, trustProxyHeaders, warn = true) {
   let headersDeleted = false;
@@ -194,36 +205,53 @@ function sanitizeRequestHeaders(request, trustProxyHeaders, warn = true) {
     headers
   }) : request;
 }
-function validateHost(rawHost, parsedHostname, allowedHosts, disableHostCheck, errorPrefix) {
+function validateHost(rawHost, parsedHostname, port, allowedHosts, disableHostCheck, errorPrefix) {
   if (!VALID_HOST_REGEX.test(rawHost)) {
     throw new Error(`${errorPrefix} contains characters that are not allowed.`);
   }
-  if (!disableHostCheck && !_isHostAllowed(parsedHostname, allowedHosts)) {
+  if (!disableHostCheck && !_isHostAllowed(parsedHostname, allowedHosts, port)) {
     throw new Error(`${errorPrefix} is not allowed.`);
   }
 }
-function verifyHostAllowed(headerName, headerValue, allowedHosts, disableHostCheck) {
-  const url = `http://${headerValue}`;
-  if (!URL.canParse(url)) {
+function verifyHostAllowed(headerName, headerValue, allowedHosts, disableHostCheck, requestUrl, requestPort, schemeDefaultPort, requestHostValidated) {
+  if (headerValue === requestUrl.host || headerValue === requestUrl.hostname) {
+    if (!requestHostValidated) {
+      validateHost(headerValue, requestUrl.hostname, requestPort, allowedHosts, disableHostCheck, `Header "${headerName}" with value "${headerValue}"`);
+    }
+    return true;
+  }
+  const rawUrl = `http://${headerValue}`;
+  if (disableHostCheck) {
+    if (!URL.canParse(rawUrl)) {
+      throw new Error(`Header "${headerName}" contains an invalid value and cannot be parsed.`);
+    }
+    validateHost(headerValue, '', undefined, allowedHosts, true, `Header "${headerName}" with value "${headerValue}"`);
+    return requestHostValidated;
+  }
+  const parsed = URL.parse(rawUrl);
+  if (!parsed) {
     throw new Error(`Header "${headerName}" contains an invalid value and cannot be parsed.`);
   }
-  validateHost(headerValue, new URL(url).hostname, allowedHosts, disableHostCheck, `Header "${headerName}" with value "${headerValue}"`);
+  const port = hasExplicitPort(headerValue) ? parsed.port || '80' : parsed.hostname === requestUrl.hostname ? requestPort : schemeDefaultPort;
+  validateHost(headerValue, parsed.hostname, port, allowedHosts, false, `Header "${headerName}" with value "${headerValue}"`);
+  return requestHostValidated;
 }
-function validateHeaders(request, allowedHosts, disableHostCheck) {
+function validateHeaders(request, allowedHosts, disableHostCheck, requestUrl, requestPort, schemeDefaultPort) {
   const headers = request.headers;
+  let requestHostValidated = false;
   const hostHeader = headers.get('host')?.trim();
   if (hostHeader !== undefined) {
-    verifyHostAllowed('host', hostHeader, allowedHosts, disableHostCheck);
+    requestHostValidated = verifyHostAllowed('host', hostHeader, allowedHosts, disableHostCheck, requestUrl, requestPort, schemeDefaultPort, requestHostValidated);
   }
   const xForwardedHost = getFirstHeaderValue(headers.get('x-forwarded-host'));
   if (xForwardedHost !== undefined) {
-    verifyHostAllowed('x-forwarded-host', xForwardedHost, allowedHosts, disableHostCheck);
+    requestHostValidated = verifyHostAllowed('x-forwarded-host', xForwardedHost, allowedHosts, disableHostCheck, requestUrl, requestPort, schemeDefaultPort, requestHostValidated);
   }
   const forwarded = headers.get('forwarded');
   if (forwarded) {
     const forwardedParams = parseForwardedHeader(forwarded);
     if (forwardedParams.host !== undefined) {
-      verifyHostAllowed('Forwarded "host"', forwardedParams.host, allowedHosts, disableHostCheck);
+      requestHostValidated = verifyHostAllowed('Forwarded "host"', forwardedParams.host, allowedHosts, disableHostCheck, requestUrl, requestPort, schemeDefaultPort, requestHostValidated);
     }
     if (forwardedParams.proto !== undefined && !VALID_PROTO_REGEX.test(forwardedParams.proto)) {
       throw new Error('Header "forwarded" proto parameter must be either "http" or "https".');
@@ -241,7 +269,8 @@ function validateHeaders(request, allowedHosts, disableHostCheck) {
   if (xForwardedPrefix && !VALID_PREFIX_REGEX.test(xForwardedPrefix)) {
     throw new Error('Header "x-forwarded-prefix" is invalid. It must start with a "/" and contain ' + 'only alphanumeric characters, hyphens, and underscores, separated by single slashes.');
   }
+  return requestHostValidated;
 }
 
-export { VALID_HOST_REGEX, VALID_PORT_REGEX, VALID_PROTO_REGEX, createBadRequestResponse, ensureError, getFirstHeaderValue, isProxyHeaderAllowed, normalizeTrustProxyHeaders, parseForwardedHeader, sanitizeRequestHeaders, validateRequest, validateUrl };
+export { VALID_HOST_REGEX, VALID_PORT_REGEX, VALID_PROTO_REGEX, createBadRequestResponse, ensureError, getFirstHeaderValue, hasExplicitPort, isProxyHeaderAllowed, normalizeTrustProxyHeaders, parseForwardedHeader, sanitizeRequestHeaders, validateRequest, validateUrl };
 //# sourceMappingURL=_validation-chunk.mjs.map

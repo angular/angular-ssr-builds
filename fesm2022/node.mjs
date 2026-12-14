@@ -1,5 +1,5 @@
 import { AngularAppEngine } from '@angular/ssr';
-import { validateUrl, ensureError, normalizeTrustProxyHeaders, parseForwardedHeader, isProxyHeaderAllowed, VALID_PROTO_REGEX, VALID_PORT_REGEX, VALID_HOST_REGEX, getFirstHeaderValue, createBadRequestResponse } from './_validation-chunk.mjs';
+import { validateUrl, ensureError, normalizeTrustProxyHeaders, parseForwardedHeader, isProxyHeaderAllowed, VALID_PROTO_REGEX, hasExplicitPort, VALID_PORT_REGEX, VALID_HOST_REGEX, getFirstHeaderValue, createBadRequestResponse } from './_validation-chunk.mjs';
 import { renderApplication, ɵSERVER_CONTEXT as _SERVER_CONTEXT, renderModule } from '@angular/platform-server';
 import * as fs from 'node:fs';
 import { dirname, join, relative, isAbsolute, resolve } from 'node:path';
@@ -311,8 +311,7 @@ function createRequestUrl(nodeRequest, trustProxyHeaders) {
     throw new Error('Invalid request origin.');
   }
   let hostnameWithPort = hostname;
-  const hasPort = hostname.startsWith('[') ? hostname.includes(']:') : hostname.includes(':');
-  if (!hasPort) {
+  if (!hasExplicitPort(hostname)) {
     const port = getAllowedProxyHeaderValue(headers, 'x-forwarded-port', trustProxyHeaders);
     if (port) {
       if (!VALID_PORT_REGEX.test(port)) {

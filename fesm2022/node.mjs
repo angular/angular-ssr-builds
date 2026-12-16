@@ -1,5 +1,5 @@
 import { AngularAppEngine } from '@angular/ssr';
-import { validateUrl, ensureError, normalizeTrustProxyHeaders, parseForwardedHeader, isProxyHeaderAllowed, VALID_PROTO_REGEX, hasExplicitPort, VALID_PORT_REGEX, VALID_HOST_REGEX, getFirstHeaderValue, createBadRequestResponse } from './_validation-chunk.mjs';
+import { validateUrl, hasBackslashOrDotSegment, ensureError, normalizeTrustProxyHeaders, parseForwardedHeader, isProxyHeaderAllowed, VALID_PROTO_REGEX, hasExplicitPort, VALID_PORT_REGEX, VALID_HOST_REGEX, getFirstHeaderValue, createBadRequestResponse } from './_validation-chunk.mjs';
 import { renderApplication, ɵSERVER_CONTEXT as _SERVER_CONTEXT, renderModule } from '@angular/platform-server';
 import * as fs from 'node:fs';
 import { dirname, join, relative, isAbsolute, resolve } from 'node:path';
@@ -137,13 +137,18 @@ class CommonEngine {
     const {
       url
     } = opts;
-    if (url && URL$1.canParse(url)) {
-      const urlObj = new URL$1(url);
-      try {
-        validateUrl(urlObj, this.allowedHosts);
-      } catch (error) {
-        console.error(`ERROR: ${error.message}` + 'Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.');
-        throw error;
+    if (url) {
+      if (URL$1.canParse(url)) {
+        try {
+          validateUrl(url, this.allowedHosts);
+        } catch (error) {
+          const message = error.message;
+          const hint = message.startsWith('URL with hostname ') && message.endsWith('is not allowed.') ? ' Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.' : '';
+          console.error(`ERROR: ${message}${hint}`);
+          throw error;
+        }
+      } else if (hasBackslashOrDotSegment(url)) {
+        throw new Error('URL must not contain a backslash or a dot segment in its host or path.');
       }
     }
     const enablePerformanceProfiler = this.options?.enablePerformanceProfiler;
@@ -324,7 +329,7 @@ function createRequestUrl(nodeRequest, trustProxyHeaders) {
     throw new Error('Invalid request origin.');
   }
   const requestPath = originalUrl ?? url;
-  if (requestPath && !requestPath.startsWith('/')) {
+  if (requestPath && (requestPath[0] !== '/' || hasBackslashOrDotSegment(requestPath))) {
     throw new Error('Invalid request URL path.');
   }
   try {

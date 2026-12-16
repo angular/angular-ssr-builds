@@ -188,18 +188,19 @@ declare class AngularAppEngine {
      * Redirects the user to a locale-specific path based on the `Accept-Language` header.
      *
      * @param request The incoming request.
+     * @param url The parsed URL of the request.
      * @returns A `Response` object with a 302 redirect, or `null` if i18n is not enabled
      *          or the request is not for the base path.
      */
     private redirectBasedOnAcceptLanguage;
     /**
-     * Retrieves the Angular server application instance for a given request.
+     * Retrieves the Angular server application instance for a given request URL.
      *
      * This method checks if the request URL corresponds to an Angular application entry point.
      * If so, it initializes or retrieves an instance of the Angular server application for that entry point.
      * Requests that resemble file requests (except for `/index.html`) are skipped.
      *
-     * @param request - The incoming HTTP request object.
+     * @param url - The parsed URL of the incoming HTTP request.
      * @returns A promise that resolves to an `AngularServerApp` instance if a valid entry point is found,
      * or `null` if no entry point matches the request URL.
      */

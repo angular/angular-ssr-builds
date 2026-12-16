@@ -1,4 +1,4 @@
-import { getFirstHeaderValue, ensureError, normalizeTrustProxyHeaders, sanitizeRequestHeaders, validateRequest, createBadRequestResponse } from './_validation-chunk.mjs';
+import { getFirstHeaderValue, ensureError, normalizeTrustProxyHeaders, validateUrl, createBadRequestResponse, sanitizeRequestHeaders, validateHeaders } from './_validation-chunk.mjs';
 import { DefaultUrlSerializer, ActivatedRoute, Router, ROUTES, ɵloadChildren as _loadChildren } from '@angular/router';
 import { APP_BASE_HREF, PlatformLocation } from '@angular/common';
 import { ɵConsole as _Console, ApplicationRef, REQUEST, makeEnvironmentProviders, provideEnvironmentInitializer, inject, InjectionToken, ɵENABLE_ROOT_COMPONENT_BOOTSTRAP as _ENABLE_ROOT_COMPONENT_BOOTSTRAP, Compiler, createEnvironmentInjector, EnvironmentInjector, runInInjectionContext, ɵresetCompiledComponents as _resetCompiledComponents, REQUEST_CONTEXT, RESPONSE_INIT, LOCALE_ID } from '@angular/core';
@@ -1644,17 +1644,24 @@ class AngularAppEngine {
   }
   async handle(request, requestContext) {
     const allowedHost = this.allowedHosts;
+    const disableHostCheck = AngularAppEngine.ɵdisableAllowedHostsCheck;
+    let url;
+    try {
+      url = validateUrl(request.url, allowedHost, disableHostCheck);
+    } catch (error) {
+      return createBadRequestResponse(request.url, error);
+    }
     const securedRequest = sanitizeRequestHeaders(request, this.trustProxyHeaders, !this.#untrustedProxyHeadersWarned);
     if (securedRequest !== request) {
       this.#untrustedProxyHeadersWarned = true;
     }
     try {
-      validateRequest(securedRequest, allowedHost, AngularAppEngine.ɵdisableAllowedHostsCheck);
+      validateHeaders(securedRequest, url, allowedHost, disableHostCheck);
     } catch (error) {
       return createBadRequestResponse(securedRequest.url, error);
     }
     try {
-      const serverApp = await this.getAngularServerAppForRequest(securedRequest);
+      const serverApp = await this.getAngularServerAppForRequest(url);
       if (serverApp) {
         return await serverApp.handle(securedRequest, requestContext);
       }
@@ -1662,18 +1669,18 @@ class AngularAppEngine {
       throw ensureError(error);
     }
     if (this.supportedLocales.length > 1) {
-      return this.redirectBasedOnAcceptLanguage(securedRequest);
+      return this.redirectBasedOnAcceptLanguage(securedRequest, url);
     }
     return null;
   }
-  redirectBasedOnAcceptLanguage(request) {
+  redirectBasedOnAcceptLanguage(request, url) {
     const {
       basePath,
       supportedLocales
     } = this.manifest;
     const {
       pathname
-    } = new URL(request.url);
+    } = url;
     if (pathname !== basePath) {
       return null;
     }
@@ -1689,8 +1696,7 @@ class AngularAppEngine {
     }
     return null;
   }
-  async getAngularServerAppForRequest(request) {
-    const url = new URL(request.url);
+  async getAngularServerAppForRequest(url) {
     const entryPoint = await this.getEntryPointExportsForUrl(url);
     if (!entryPoint) {
       return null;

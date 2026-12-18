@@ -203,7 +203,9 @@ function sanitizeRequestHeaders(request, trustProxyHeaders, warn = true) {
     console.warn(`Received proxy headers that "trustProxyHeaders" was not set up to allow: "${listedHeaders.join('", "')}"` + (remainingCount > 0 ? ` and ${remainingCount} more` : '') + '.\nUntrusted proxy headers are removed from every request, and this warning is not shown again.\n' + `For more information, see https://angular.dev/best-practices/security#configuring-trusted-proxy-headers`);
   }
   return headersDeleted ? new Request(request, {
-    headers
+    headers,
+    body: request.body,
+    duplex: 'half'
   }) : request;
 }
 function validateHost(rawHost, parsedHostname, port, allowedHosts, disableHostCheck, errorPrefix) {

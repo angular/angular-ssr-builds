@@ -1323,9 +1323,10 @@ class AngularServerApp {
   async handleServe(request, matchedRoute) {
     const {
       headers,
-      renderMode
+      renderMode,
+      route
     } = matchedRoute;
-    if (renderMode !== RenderMode.Prerender) {
+    if (renderMode !== RenderMode.Prerender || route.includes('*')) {
       return null;
     }
     const {
@@ -1335,6 +1336,9 @@ class AngularServerApp {
       return null;
     }
     const assetPath = this.buildServerAssetPathFromRequest(request);
+    if (assetPath === null) {
+      return null;
+    }
     const {
       manifest: {
         locale
@@ -1495,15 +1499,22 @@ class AngularServerApp {
     }
   }
   buildServerAssetPathFromRequest(request) {
-    let {
-      pathname: assetPath
-    } = new URL(request.url);
-    try {
-      assetPath = decodeURIComponent(assetPath);
-    } catch {}
-    if (!assetPath.endsWith('/index.html')) {
-      assetPath = joinUrlParts(assetPath, 'index.html');
+    const {
+      pathname
+    } = stripIndexHtmlFromURL(new URL(request.url));
+    const decodedSegments = [];
+    for (const segment of pathname.split('/')) {
+      try {
+        const decoded = decodeURIComponent(segment);
+        if (decoded.includes('/') || decoded.includes('\\')) {
+          return null;
+        }
+        decodedSegments.push(decoded);
+      } catch {
+        decodedSegments.push(segment);
+      }
     }
+    let assetPath = joinUrlParts(decodedSegments.join('/'), 'index.html');
     const {
       baseHref
     } = this.manifest;

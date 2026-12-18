@@ -844,7 +844,7 @@ declare class AngularServerApp {
      * `index.html`) and removes any base href if it is not part of the asset path.
      *
      * @param request - The incoming HTTP request object.
-     * @returns The server-relative asset path derived from the request.
+     * @returns The server-relative asset path derived from the request, or `null` if a segment contains an encoded path separator.
      */
     private buildServerAssetPathFromRequest;
     /**
